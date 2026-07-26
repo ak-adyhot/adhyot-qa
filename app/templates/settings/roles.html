@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Roles — Settings{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block content %}
+<div class="module-card">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:22px;">
+    <a href="{{ url_for('settings.index') }}" style="color:var(--text-secondary);font-size:13px;text-decoration:none;">← Settings</a>
+    <span style="color:var(--border);">/</span>
+    <span style="font-size:13px;font-weight:700;">Roles</span>
+  </div>
+  <div class="empty-state" style="padding:60px;text-align:center;color:var(--text-secondary);">
+    Role management coming soon.
+  </div>
+</div>
+{% endblock %}

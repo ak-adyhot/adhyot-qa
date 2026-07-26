@@ -25,6 +25,36 @@ def _get_or_create_config(org_id):
     return config
 
 
+@settings_bp.route('/')
+@login_required
+def index():
+    return render_template('settings/index.html')
+
+
+@settings_bp.route('/users')
+@login_required
+def users():
+    return render_template('settings/users.html')
+
+
+@settings_bp.route('/roles')
+@login_required
+def roles():
+    return render_template('settings/roles.html')
+
+
+@settings_bp.route('/connections')
+@login_required
+def connections():
+    return render_template('settings/connections.html')
+
+
+@settings_bp.route('/data')
+@login_required
+def data():
+    return render_template('settings/data.html')
+
+
 @settings_bp.route('/simulator')
 @login_required
 def simulator():

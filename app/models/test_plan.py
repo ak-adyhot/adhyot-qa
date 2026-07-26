@@ -47,9 +47,16 @@ class Initiative(BaseModel):
     description = db.Column(db.Text)
     jira_epic_key = db.Column(db.String(100))
     jira_url = db.Column(db.String(500))
+    jira_owner = db.Column(db.String(255))
+    jira_status = db.Column(db.String(50))
+    jira_qa_lead = db.Column(db.String(255))
+    depends_on = db.Column(db.JSON, default=list)  # list of jira_epic_key this initiative depends on
+    task_total = db.Column(db.Integer, default=0)
+    task_closed = db.Column(db.Integer, default=0)
     coverage_pct = db.Column(db.Float, default=0.0)
     owner_id = db.Column(db.String(36), db.ForeignKey('users.id'))
     status = db.Column(db.String(30), default='active')  # active, completed, on_hold, cancelled
+    start_date = db.Column(db.Date)
     target_date = db.Column(db.Date)
 
     owner = db.relationship('User', foreign_keys=[owner_id])

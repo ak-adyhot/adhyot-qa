@@ -13,6 +13,9 @@ class Config:
     WTF_CSRF_ENABLED = True
     AI_PROVIDER = os.environ.get('AI_PROVIDER', 'claude')
     ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
+    JIRA_BASE_URL = os.environ.get('JIRA_BASE_URL', '')
+    JIRA_EMAIL = os.environ.get('JIRA_EMAIL', '')
+    JIRA_API_TOKEN = os.environ.get('JIRA_API_TOKEN', '')
 
 
 class DevelopmentConfig(Config):

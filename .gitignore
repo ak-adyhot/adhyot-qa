@@ -15,6 +15,7 @@ build/
 htmlcov/
 .coverage
 .playwright-mcp/
+.superpowers/
 *.png
 *.jpg
 *.pkg

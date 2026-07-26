@@ -2,22 +2,619 @@
 {% block title %}Initiatives — Adhyot QA{% endblock %}
 {% block page_title %}Initiatives{% endblock %}
 {% block content %}
-<div class="module-card">
-  <div class="flex justify-between items-center" style="margin-bottom:18px;">
-    <h2 style="font-size:16px;font-weight:700;">Active Initiatives</h2>
-    <a href="#" class="btn btn-primary btn-sm">+ New Initiative</a>
-  </div>
-  {% if initiatives %}
-    {% for init in initiatives %}
-    <div class="item-row">
-      <div class="item-name text-bold">{{ init.name }}</div>
-      {% if init.jira_epic_key %}<span class="badge badge-info">{{ init.jira_epic_key }}</span>{% endif %}
-      <div class="item-meta">{{ init.coverage_pct|round(0)|int }}%</div>
-      <span class="badge badge-{{ 'success' if init.status == 'completed' else 'info' if init.status == 'active' else 'warning' }}">{{ init.status|title }}</span>
+
+<style>
+/* ── Table ─────────────────────────────────────── */
+.initiatives-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+.initiatives-header h2 { font-size:16px; font-weight:700; }
+.header-actions { display:flex; gap:10px; align-items:center; }
+
+.initiative-table { width:100%; border-collapse:collapse; font-size:13px; }
+.initiative-table th { text-align:left; padding:9px 12px; border-bottom:2px solid var(--border); color:var(--text-secondary); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.initiative-table th[data-sort] { cursor:pointer; user-select:none; }
+.initiative-table th[data-sort]:hover { color:var(--text-primary); }
+.initiative-table th .sort-arrow { display:inline-block; width:10px; opacity:.4; }
+.initiative-table th.sort-active .sort-arrow { opacity:1; }
+.initiative-table td { padding:10px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
+.initiative-table tr:last-child td { border-bottom:none; }
+.initiative-table tr:hover td { background:rgba(0,0,0,.02); }
+
+.epic-key { font-family:monospace; font-size:12px; color:var(--accent); font-weight:600; }
+.epic-key a { color:inherit; text-decoration:none; }
+.epic-key a:hover { text-decoration:underline; }
+.initiative-name { font-weight:600; max-width:300px; }
+.initiative-desc { color:var(--text-secondary); font-size:12px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.project-tag { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; background:var(--accent-light,#f0ebe2); color:var(--accent); }
+.due-date { font-size:12px; color:var(--text-secondary); white-space:nowrap; }
+.due-date.overdue { color:#e53e3e; font-weight:600; }
+.empty-state { padding:60px; text-align:center; color:var(--text-secondary); }
+.sync-result { font-size:12px; color:var(--text-secondary); }
+
+.sync-btn svg { transition:transform .5s; }
+.sync-btn.syncing svg { animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* ── Modal ─────────────────────────────────────── */
+.modal-overlay { display:none; position:fixed; inset:0; background:rgba(139,115,85,.12); backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); z-index:1000; align-items:center; justify-content:center; }
+.modal-overlay.open { display:flex; }
+.modal-box { background:#fff; border-radius:14px; width:520px; max-width:92vw; box-shadow:0 8px 32px rgba(100,80,50,.13), 0 1.5px 4px rgba(100,80,50,.07); border:1px solid rgba(139,115,85,.15); overflow:hidden; }
+.modal-header { display:flex; justify-content:space-between; align-items:center; padding:16px 20px 14px; border-bottom:1px solid var(--border); }
+.modal-header h3 { font-size:14px; font-weight:700; margin:0; color:var(--text-primary); }
+.modal-close { background:none; border:none; cursor:pointer; color:var(--text-secondary); font-size:18px; line-height:1; padding:3px 7px; border-radius:6px; transition:background .15s; }
+.modal-close:hover { background:var(--border); color:var(--text-primary); }
+.modal-body { padding:20px; }
+.modal-footer { display:flex; justify-content:flex-end; gap:8px; padding:12px 20px; border-top:1px solid var(--border); background:var(--bg-main,#faf8f5); }
+
+.jql-label { font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.07em; margin-bottom:7px; }
+.jql-input { width:100%; font-family:'Courier New',monospace; font-size:12.5px; padding:10px 12px; border:1px solid var(--border); border-radius:7px; background:var(--bg-main,#faf8f5); color:var(--text-primary); resize:vertical; min-height:72px; box-sizing:border-box; line-height:1.55; }
+.jql-input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(139,115,85,.1); }
+.jql-hint { font-size:12px; color:var(--text-secondary); margin-top:10px; line-height:1.6; }
+.jql-hint code { background:rgba(139,115,85,.08); padding:1px 5px; border-radius:3px; font-size:11.5px; }
+
+/* ── View tabs ─────────────────────────────────── */
+.view-tabs { display:flex; gap:4px; margin-bottom:16px; border-bottom:2px solid var(--border); }
+.view-tab { padding:8px 16px; font-size:13px; font-weight:600; color:var(--text-secondary); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-2px; background:none; border-left:none; border-right:none; border-top:none; }
+.view-tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+
+/* ── Timeline ──────────────────────────────────── */
+.tl-toolbar { display:flex; align-items:center; gap:10px; margin-bottom:16px; position:relative; }
+.tl-conflict-flag { margin-left:auto; font-size:12px; color:#a3312a; background:linear-gradient(180deg,#fef0ef,#fde3e1); padding:5px 12px; border-radius:20px; font-weight:700; border:1px solid #f6c9c6; letter-spacing:.01em; }
+
+.tl-quarter-picker { position:relative; }
+.tl-quarter-btn { background:#fff; color:var(--text-primary); border:1px solid var(--border); border-radius:20px; padding:6px 14px; font-size:12.5px; font-weight:600; cursor:pointer; transition:border-color .15s, box-shadow .15s; }
+.tl-quarter-btn:hover { border-color:var(--accent); box-shadow:0 0 0 3px rgba(232,98,36,.08); }
+.tl-quarter-btn::after { content:'▾'; margin-left:7px; opacity:.5; font-size:10px; }
+.tl-quarter-menu { display:none; position:absolute; top:calc(100% + 6px); left:0; background:#fff; border:1px solid var(--border); border-radius:10px; box-shadow:0 12px 32px rgba(60,40,10,.14); padding:6px; z-index:50; min-width:170px; }
+.tl-quarter-menu.open { display:block; animation:tl-pop .12s ease-out; }
+.tl-quarter-menu label { display:flex; align-items:center; gap:8px; font-size:12.5px; padding:6px 8px; border-radius:6px; cursor:pointer; font-weight:500; }
+.tl-quarter-menu label:hover { background:var(--bg-main,#faf8f5); }
+.tl-quarter-menu input { accent-color:var(--accent); }
+@keyframes tl-pop { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:translateY(0); } }
+
+.tl-grid { border:1px solid var(--border); border-radius:12px; overflow:hidden; box-shadow:0 1px 3px rgba(60,40,10,.05); }
+.tl-months-row { display:flex; background:linear-gradient(180deg,#fbf7f1,#f5efe5); border-bottom:1px solid var(--border); }
+.tl-months-row .tl-row-label { border-right:1px solid var(--border); flex:0 0 150px; }
+.tl-months-track { flex:1; position:relative; height:30px; }
+.tl-month-tick { position:absolute; top:0; bottom:0; border-left:1px solid var(--border); font-size:10.5px; color:var(--text-secondary); padding:7px 0 0 7px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+
+.tl-body { position:relative; }
+.tl-gridline { position:absolute; top:0; bottom:0; width:1px; background:rgba(0,0,0,.045); pointer-events:none; }
+.tl-today-line { position:absolute; top:0; bottom:0; width:2px; background:var(--accent); pointer-events:none; z-index:5; }
+.tl-today-line::before { content:'Today'; position:absolute; top:-1px; left:5px; font-size:9.5px; font-weight:800; color:var(--accent); background:#fff; padding:1px 5px; border-radius:4px; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.12); }
+
+.tl-row { display:flex; border-bottom:1px solid var(--border); align-items:stretch; height:calc(var(--tl-lanes, 1) * 34px + 10px); transition:background .12s; }
+.tl-row:last-child { border-bottom:none; }
+.tl-row:hover { background:rgba(232,98,36,.035); }
+.tl-row.alt { background:rgba(0,0,0,.014); }
+.tl-row.alt:hover { background:rgba(232,98,36,.04); }
+.tl-row-label { flex:0 0 150px; padding:0 14px; font-size:12.5px; color:var(--text-primary); font-weight:800; letter-spacing:.02em; border-right:1px solid var(--border); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; align-self:stretch; display:flex; align-items:center; }
+.tl-track { flex:1; position:relative; }
+
+@keyframes tl-bar-in { from { opacity:0; transform:translateX(-6px) scaleY(.7); } to { opacity:1; transform:none; } }
+.tl-bar {
+  position:absolute; border-radius:7px; background:#d7dade; overflow:hidden; cursor:pointer;
+  box-shadow:0 1px 2px rgba(0,0,0,.1), inset 0 1px 0 rgba(255,255,255,.4);
+  transition:transform .12s ease, box-shadow .12s ease;
+  animation:tl-bar-in .35s cubic-bezier(.2,.8,.2,1) both;
+}
+.tl-bar:hover { transform:translateY(-1px) scaleY(1.06); box-shadow:0 4px 12px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.4); z-index:2; }
+.tl-bar.conflict { box-shadow:0 0 0 2px #d64a41 inset, 0 1px 2px rgba(0,0,0,.1); }
+.tl-bar.conflict:hover { box-shadow:0 0 0 2px #d64a41 inset, 0 4px 12px rgba(0,0,0,.16); }
+.tl-bar-fill { position:absolute; top:0; bottom:0; left:0; border-radius:7px 0 0 7px; transition:width .3s ease; background-image:linear-gradient(180deg, rgba(255,255,255,.16), rgba(0,0,0,.06)); background-blend-mode:overlay; }
+.tl-bar-fill.full { border-radius:7px; }
+.tl-bar-label {
+  position:relative; z-index:1; height:100%; display:flex; align-items:center; padding:0 9px;
+  font-family:'Nunito', sans-serif; font-size:12.5px; font-weight:600; letter-spacing:.03em;
+  color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.4);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.tl-bar-label.on-light { color:#3a3f47; text-shadow:none; font-weight:700; }
+
+.tl-legend { display:flex; flex-wrap:wrap; gap:8px; padding:14px 2px 2px; font-size:11.5px; color:var(--text-secondary); }
+.tl-legend span { display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid var(--border); padding:4px 10px 4px 8px; border-radius:20px; }
+.tl-dot { width:9px; height:9px; border-radius:3px; display:inline-block; flex:0 0 auto; }
+.tl-dot.conflict-dot { background:none; box-shadow:0 0 0 2px #d64a41 inset; }
+.tl-empty { padding:48px; text-align:center; color:var(--text-secondary); font-size:13px; }
+</style>
+
+<!-- JQL Settings Modal -->
+<div class="modal-overlay" id="jqlModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3>JQL Filter Settings</h3>
+      <button class="modal-close" onclick="closeModal()">&#x2715;</button>
     </div>
-    {% endfor %}
-  {% else %}
-  <div class="empty-state" style="padding:60px;">No initiatives yet. Create your first Jira-linked initiative.</div>
-  {% endif %}
+    <div class="modal-body">
+      <div class="jql-label">JQL Query</div>
+      <textarea class="jql-input" id="jqlInput" placeholder="issuetype = Epic ORDER BY created DESC"></textarea>
+      <div class="jql-hint">
+        This JQL is sent to Jira on sync. Only matching epics will be fetched and displayed — excluding Done-category statuses (e.g. Release) will stop those epics from ever syncing again once they reach that status.<br>
+        Example: <code>project in (AGT, PLT) AND issuetype = Epic</code>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary btn-sm" onclick="resetJql()">Reset to Default</button>
+      <button class="btn btn-primary btn-sm" onclick="applyAndSync()">Apply &amp; Sync</button>
+    </div>
+  </div>
 </div>
+
+<div class="module-card">
+  <div class="initiatives-header">
+    <h2>Active Initiatives <span style="font-weight:400;color:var(--text-secondary);font-size:13px;">({{ initiatives|length }})</span></h2>
+    <div class="header-actions">
+      <span class="sync-result" id="syncResult"></span>
+      {% if project_keys %}
+      <select class="btn btn-secondary btn-sm" onchange="filterProject(this.value)" style="cursor:pointer;">
+        <option value="">All Projects</option>
+        {% for pk in project_keys %}
+        <option value="{{ pk }}" {% if active_project == pk %}selected{% endif %}>{{ pk }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <button class="btn btn-secondary btn-sm" onclick="openModal()" title="JQL Settings">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        JQL
+      </button>
+      <button class="btn btn-primary btn-sm sync-btn" id="syncBtn" onclick="syncJira()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        Sync Jira
+      </button>
+    </div>
+  </div>
+
+  <div class="view-tabs">
+    <button type="button" class="view-tab active" data-view="list" onclick="switchView('list')">List</button>
+    <button type="button" class="view-tab" data-view="timeline" onclick="switchView('timeline')">Timeline</button>
+  </div>
+
+  <div id="listView">
+  {% if initiatives %}
+  <table class="initiative-table" id="initiativesTable">
+    <thead>
+      <tr>
+        <th data-sort="text">Epic <span class="sort-arrow"></span></th>
+        <th data-sort="text">Initiative <span class="sort-arrow"></span></th>
+        <th data-sort="text">Project <span class="sort-arrow"></span></th>
+        <th data-sort="text">Owner <span class="sort-arrow"></span></th>
+        <th data-sort="text">QA Lead <span class="sort-arrow"></span></th>
+        <th data-sort="text">Status <span class="sort-arrow"></span></th>
+        <th data-sort="date">Due <span class="sort-arrow"></span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for init in initiatives %}
+      <tr>
+        <td>
+          {% if init.jira_epic_key %}
+          <span class="epic-key">
+            {% if init.jira_url %}<a href="{{ init.jira_url }}" target="_blank">{{ init.jira_epic_key }}</a>
+            {% else %}{{ init.jira_epic_key }}{% endif %}
+          </span>
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          <div class="initiative-name">{{ init.name }}</div>
+          {% if init.description %}<div class="initiative-desc" title="{{ init.description }}">{{ init.description }}</div>{% endif %}
+        </td>
+        <td>
+          {% if init.jira_epic_key %}<span class="project-tag">{{ init.jira_epic_key.split('-')[0] }}</span>{% else %}—{% endif %}
+        </td>
+        <td>{{ init.jira_owner or '—' }}</td>
+        <td>{{ init.jira_qa_lead or '—' }}</td>
+        <td>
+          <span class="badge badge-{{ 'success' if init.status == 'completed' else 'warning' if init.status == 'on_hold' else 'error' if init.status == 'cancelled' else 'info' }}">
+            {{ init.jira_status or (init.status | replace('_', ' ') | title) }}
+          </span>
+        </td>
+        <td data-sort-value="{{ init.target_date.isoformat() if init.target_date else '' }}">
+          {% if init.target_date %}
+          <span class="due-date {% if init.target_date < today %}overdue{% endif %}">{{ init.target_date.strftime('%d %b %Y') }}</span>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state">No initiatives yet. Click <strong>Sync Jira</strong> to pull epics from Jira.</div>
+  {% endif %}
+  </div>
+
+  <div id="timelineView" style="display:none;">
+    <div class="tl-toolbar">
+      <span style="font-size:12px;color:var(--text-secondary);">Quarters:</span>
+      <div class="tl-quarter-picker" id="quarterPicker">
+        <button type="button" class="tl-quarter-btn" id="quarterPickerBtn" onclick="toggleQuarterMenu()">All quarters</button>
+        <div class="tl-quarter-menu" id="quarterMenu"></div>
+      </div>
+      <span class="tl-conflict-flag" id="conflictFlag" style="display:none;"></span>
+    </div>
+    <div id="tlGridContainer"></div>
+    <div class="tl-legend" id="tlLegend"></div>
+  </div>
+</div>
+
+<script id="initiativesData" type="application/json">
+{{ initiatives_json | safe }}
+</script>
+
+<script>
+const DEFAULT_JQL = 'issuetype = Epic ORDER BY created DESC';
+const JQL_KEY = 'initiatives_jql';
+const CSRF = document.querySelector('meta[name="csrf-token"]').content;
+
+function openModal() {
+  document.getElementById('jqlInput').value = localStorage.getItem(JQL_KEY) || DEFAULT_JQL;
+  document.getElementById('jqlModal').classList.add('open');
+}
+function closeModal() { document.getElementById('jqlModal').classList.remove('open'); }
+function resetJql() { document.getElementById('jqlInput').value = DEFAULT_JQL; localStorage.removeItem(JQL_KEY); }
+
+document.getElementById('jqlModal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+function filterProject(key) {
+  const url = new URL(window.location);
+  if (key) url.searchParams.set('project', key);
+  else url.searchParams.delete('project');
+  window.location = url;
+}
+
+function applyAndSync() {
+  const jql = document.getElementById('jqlInput').value.trim();
+  localStorage.setItem(JQL_KEY, jql);
+  closeModal();
+  syncJira(jql);
+}
+
+async function syncJira(jql) {
+  const btn = document.getElementById('syncBtn');
+  const result = document.getElementById('syncResult');
+  if (!jql) jql = localStorage.getItem(JQL_KEY) || DEFAULT_JQL;
+
+  btn.classList.add('syncing');
+  btn.disabled = true;
+  result.textContent = 'Syncing…';
+
+  try {
+    const resp = await fetch('{{ url_for("planning.sync_jira_initiatives") }}', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+      body: JSON.stringify({ jql }),
+    });
+    const data = await resp.json();
+    if (data.success) {
+      result.textContent = `✓ ${data.total} epics — ${data.created} new, ${data.updated} updated`;
+      setTimeout(() => window.location.reload(), 900);
+    } else {
+      result.textContent = '✗ ' + (data.error || 'Sync failed');
+    }
+  } catch (e) {
+    result.textContent = '✗ ' + e.message;
+  } finally {
+    btn.classList.remove('syncing');
+    btn.disabled = false;
+  }
+}
+
+(function () {
+  const table = document.getElementById('initiativesTable');
+  if (!table) return;
+  const tbody = table.querySelector('tbody');
+  const headers = Array.from(table.querySelectorAll('th[data-sort]'));
+  let sortCol = null;
+  let sortDir = 1;
+
+  function cellValue(row, index, type) {
+    const cell = row.children[index];
+    const raw = cell.dataset.sortValue !== undefined ? cell.dataset.sortValue : cell.textContent.trim();
+    if (type === 'date') return raw ? new Date(raw).getTime() : -Infinity;
+    return raw.toLowerCase();
+  }
+
+  headers.forEach((th, index) => {
+    th.addEventListener('click', () => {
+      const type = th.dataset.sort;
+      sortDir = sortCol === index ? -sortDir : 1;
+      sortCol = index;
+
+      headers.forEach(h => { h.classList.remove('sort-active'); h.querySelector('.sort-arrow').textContent = ''; });
+      th.classList.add('sort-active');
+      th.querySelector('.sort-arrow').textContent = sortDir === 1 ? '▲' : '▼';
+
+      const rows = Array.from(tbody.querySelectorAll('tr'));
+      rows.sort((a, b) => {
+        const va = cellValue(a, index, type);
+        const vb = cellValue(b, index, type);
+        if (va < vb) return -1 * sortDir;
+        if (va > vb) return 1 * sortDir;
+        return 0;
+      });
+      rows.forEach(r => tbody.appendChild(r));
+    });
+  });
+})();
+
+// ── Timeline view ──────────────────────────────────────────
+const INITIATIVES = JSON.parse(document.getElementById('initiativesData').textContent || '[]');
+const BY_KEY = Object.fromEntries(INITIATIVES.map(i => [i.key, i]));
+
+// Three groups: product engineering teams, Quality, and Ops (CI/CD + SRE — not
+// product engineering).
+const TEAM_COLOR_GROUP = { QUAL: 'QUAL', CICD: 'OPS', SRE: 'OPS' };
+const TEAM_COLORS = {
+  ENG: '#4e79a7',
+  QUAL: '#7b5ea7',
+  OPS: '#64748b',
+};
+function teamColor(project) {
+  const group = TEAM_COLOR_GROUP[project] || 'ENG';
+  return TEAM_COLORS[group] || '#8a8a8a';
+}
+
+// Progress = share of this epic's child tasks that are Closed. No child tasks yet = 0%.
+// A Released epic always shows 100%, regardless of task count.
+function progressOf(item) {
+  if (item.status === 'Release') return 100;
+  if (!item.task_total) return 0;
+  return Math.round((item.task_closed / item.task_total) * 100);
+}
+
+let SELECTED_QUARTERS = null; // null = all
+
+function switchView(view) {
+  document.querySelectorAll('.view-tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+  document.getElementById('listView').style.display = view === 'list' ? '' : 'none';
+  document.getElementById('timelineView').style.display = view === 'timeline' ? '' : 'none';
+  if (view === 'timeline') {
+    if (!document.getElementById('quarterMenu').childElementCount) populateQuarterMenu();
+    renderTimeline();
+  }
+}
+
+function quarterOf(isoDate) {
+  const d = new Date(isoDate + 'T00:00:00');
+  const q = Math.floor(d.getMonth() / 3) + 1;
+  return { label: `Q${q} ${d.getFullYear()}`, key: `${d.getFullYear()}-Q${q}` };
+}
+
+function allQuarterKeys() {
+  const dated = INITIATIVES.filter(i => i.target_date);
+  const quarters = new Map();
+  dated.forEach(i => {
+    const q = quarterOf(i.target_date);
+    if (!quarters.has(q.key)) quarters.set(q.key, q.label);
+  });
+  if (!quarters.size) {
+    const q = quarterOf(new Date().toISOString().slice(0, 10));
+    quarters.set(q.key, q.label);
+  }
+  return quarters;
+}
+
+function populateQuarterMenu() {
+  const menu = document.getElementById('quarterMenu');
+  const quarters = allQuarterKeys();
+  const sortedKeys = Array.from(quarters.keys()).sort();
+  if (SELECTED_QUARTERS === null) SELECTED_QUARTERS = new Set(sortedKeys);
+  menu.innerHTML = sortedKeys.map(k => `
+    <label>
+      <input type="checkbox" value="${k}" ${SELECTED_QUARTERS.has(k) ? 'checked' : ''} onchange="toggleQuarter('${k}', this.checked)">
+      ${quarters.get(k)}
+    </label>
+  `).join('');
+  updateQuarterButtonLabel(sortedKeys);
+}
+
+function updateQuarterButtonLabel(allKeys) {
+  const btn = document.getElementById('quarterPickerBtn');
+  if (SELECTED_QUARTERS.size === allKeys.length) btn.textContent = 'All quarters';
+  else if (SELECTED_QUARTERS.size === 0) btn.textContent = 'No quarters selected';
+  else btn.textContent = Array.from(SELECTED_QUARTERS).sort().map(k => k.replace('-', ' ')).join(', ');
+}
+
+function toggleQuarter(key, checked) {
+  if (checked) SELECTED_QUARTERS.add(key); else SELECTED_QUARTERS.delete(key);
+  updateQuarterButtonLabel(Array.from(allQuarterKeys().keys()));
+  renderTimeline();
+}
+
+function toggleQuarterMenu() {
+  document.getElementById('quarterMenu').classList.toggle('open');
+}
+document.addEventListener('click', (e) => {
+  const picker = document.getElementById('quarterPicker');
+  if (picker && !picker.contains(e.target)) document.getElementById('quarterMenu').classList.remove('open');
+});
+
+function isConflict(item) {
+  return (item.depends_on || []).some(depKey => {
+    const dep = BY_KEY[depKey];
+    return dep && dep.target_date && item.target_date && dep.target_date >= item.target_date;
+  });
+}
+
+function renderTimeline() {
+  const container = document.getElementById('tlGridContainer');
+  const flag = document.getElementById('conflictFlag');
+  if (SELECTED_QUARTERS === null) populateQuarterMenu();
+
+  const items = INITIATIVES.filter(i => i.target_date && SELECTED_QUARTERS.has(quarterOf(i.target_date).key));
+
+  if (!items.length) {
+    container.innerHTML = '<div class="tl-empty">No dated initiatives in the selected quarter(s).</div>';
+    flag.style.display = 'none';
+    return;
+  }
+
+  // Full continuous day range spanning every bar (start_date, falling back to target_date if no start)
+  const dayMs = 86400000;
+  const toDay = iso => Math.floor(new Date(iso + 'T00:00:00').getTime() / dayMs);
+  let minDay = Infinity, maxDay = -Infinity;
+  items.forEach(i => {
+    const s = toDay(i.start_date || i.target_date);
+    const e = toDay(i.target_date);
+    if (s < minDay) minDay = s;
+    if (e > maxDay) maxDay = e;
+  });
+  maxDay += 1; // pad one day so the last bar isn't flush against the edge
+  const totalDays = maxDay - minDay;
+
+  function pct(day) { return ((day - minDay) / totalDays) * 100; }
+
+  // Rows: one per project/team, alphabetical
+  const projects = Array.from(new Set(items.map(i => i.project))).sort();
+
+  let conflictCount = 0;
+  const grid = document.createElement('div');
+  grid.className = 'tl-grid';
+
+  // Month ruler + full-height gridlines
+  const monthsRow = document.createElement('div');
+  monthsRow.className = 'tl-months-row';
+  const monthsLabel = document.createElement('div');
+  monthsLabel.className = 'tl-row-label';
+  monthsRow.appendChild(monthsLabel);
+  const monthsTrack = document.createElement('div');
+  monthsTrack.className = 'tl-months-track';
+  const monthDays = [];
+  let cursor = new Date(minDay * dayMs);
+  cursor.setUTCDate(1);
+  while (Math.floor(cursor.getTime() / dayMs) < maxDay) {
+    const day = Math.floor(cursor.getTime() / dayMs);
+    if (day >= minDay) {
+      monthDays.push(day);
+      const tick = document.createElement('div');
+      tick.className = 'tl-month-tick';
+      tick.style.left = pct(day) + '%';
+      tick.textContent = cursor.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      monthsTrack.appendChild(tick);
+    }
+    cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
+  }
+  monthsRow.appendChild(monthsTrack);
+  grid.appendChild(monthsRow);
+
+  const body = document.createElement('div');
+  body.className = 'tl-body';
+  // overlay lines sit inside the body but must align with the track (which starts
+  // after the 150px row-label column), so their offset is calc(150px + pct% of the rest)
+  const overlayLeft = p => `calc(150px + (100% - 150px) * ${p / 100})`;
+
+  // Gridlines spanning the full height, aligned to month boundaries
+  monthDays.forEach(day => {
+    const line = document.createElement('div');
+    line.className = 'tl-gridline';
+    line.style.left = overlayLeft(pct(day));
+    body.appendChild(line);
+  });
+
+  // Today marker
+  const todayDay = Math.floor(Date.now() / dayMs);
+  if (todayDay >= minDay && todayDay < maxDay) {
+    const todayLine = document.createElement('div');
+    todayLine.className = 'tl-today-line';
+    todayLine.style.left = overlayLeft(pct(todayDay));
+    todayLine.title = 'Today';
+    body.appendChild(todayLine);
+  }
+
+  const LANE_H = 34;
+  projects.forEach((project, rowIdx) => {
+    const projectItems = items.filter(i => i.project === project).map(item => ({
+      item,
+      sDay: toDay(item.start_date || item.target_date),
+      eDay: toDay(item.target_date) + 1,
+    })).sort((a, b) => a.sDay - b.sDay);
+
+    const laneEnds = [];
+    projectItems.forEach(entry => {
+      let lane = laneEnds.findIndex(end => end <= entry.sDay);
+      if (lane === -1) { lane = laneEnds.length; laneEnds.push(entry.eDay); }
+      else laneEnds[lane] = entry.eDay;
+      entry.lane = lane;
+    });
+    const laneCount = Math.max(laneEnds.length, 1);
+
+    const row = document.createElement('div');
+    row.className = 'tl-row' + (rowIdx % 2 === 1 ? ' alt' : '');
+    row.style.setProperty('--tl-lanes', laneCount);
+    const label = document.createElement('div');
+    label.className = 'tl-row-label';
+    label.textContent = project;
+    row.appendChild(label);
+
+    const track = document.createElement('div');
+    track.className = 'tl-track';
+    row.appendChild(track);
+
+    projectItems.forEach((entry, i) => {
+      const item = entry.item;
+      const conflict = isConflict(item);
+      if (conflict) conflictCount++;
+      const left = pct(entry.sDay);
+      const width = Math.max(pct(entry.eDay) - left, 2);
+      const progress = progressOf(item);
+      const bar = document.createElement('div');
+      bar.className = 'tl-bar' + (conflict ? ' conflict' : '');
+      bar.style.left = left + '%';
+      bar.style.width = width + '%';
+      bar.style.top = (entry.lane * LANE_H + 5) + 'px';
+      bar.style.height = (LANE_H - 8) + 'px';
+      bar.style.animationDelay = (rowIdx * 30 + i * 20) + 'ms';
+
+      const fill = document.createElement('div');
+      fill.className = 'tl-bar-fill' + (progress >= 100 ? ' full' : '');
+      fill.style.width = progress + '%';
+      fill.style.background = teamColor(project);
+      bar.appendChild(fill);
+
+      const label = document.createElement('div');
+      label.className = 'tl-bar-label' + (progress === 0 ? ' on-light' : '');
+      label.textContent = item.name + (conflict ? ' ⚠' : '');
+      bar.appendChild(label);
+
+      const range = item.start_date ? `${item.start_date} → ${item.target_date}` : `due ${item.target_date}`;
+      const taskLine = item.task_total ? `${item.task_closed}/${item.task_total} tasks closed (${progress}%)` : 'no tasks yet (0%)';
+      bar.title = `${item.key} — ${item.name}\n${range}\n${item.status} — ${taskLine}${conflict ? '\n⚠ a dependency is due on/after this date' : ''}`;
+      if (item.url) bar.onclick = () => window.open(item.url, '_blank');
+      track.appendChild(bar);
+    });
+
+    body.appendChild(row);
+  });
+
+  grid.appendChild(body);
+  container.innerHTML = '';
+  container.appendChild(grid);
+
+  if (conflictCount) {
+    flag.style.display = '';
+    flag.textContent = `⚠ ${conflictCount} date conflict${conflictCount > 1 ? 's' : ''}`;
+  } else {
+    flag.style.display = 'none';
+  }
+
+  renderLegend(projects);
+}
+
+function renderLegend(projects) {
+  const legend = document.getElementById('tlLegend');
+  // group projects that share a color (all engineering teams share one) into one swatch
+  const groups = new Map(); // colorKey -> [projects]
+  projects.forEach(p => {
+    const colorKey = TEAM_COLOR_GROUP[p] || 'ENG';
+    if (!groups.has(colorKey)) groups.set(colorKey, []);
+    groups.get(colorKey).push(p);
+  });
+  const swatches = Array.from(groups.entries()).map(([colorKey, projs]) => `
+    <span><span class="tl-dot" style="background:${TEAM_COLORS[colorKey] || '#8a8a8a'};"></span>${projs.join(' / ')}</span>
+  `).join('');
+  legend.innerHTML = swatches
+    + `<span><span class="tl-dot" style="background:#9aa0a6;"></span>Grey = no closed tasks yet; fills in with team color as the epic's tasks close</span>`
+    + `<span><span class="tl-dot conflict-dot"></span>Conflict — a dependency is due on/after this epic</span>`;
+}
+</script>
 {% endblock %}

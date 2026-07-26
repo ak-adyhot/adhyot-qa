@@ -2,6 +2,7 @@
 import sys
 import os
 import signal
+import shutil
 import subprocess
 import time
 
@@ -9,6 +10,50 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PID_FILE = os.path.join(ROOT, 'instance', 'app.pid')
 LOG_FILE = os.path.join(ROOT, 'instance', 'app.log')
 DEFAULT_PORT = 5001
+SYSTEMD_SERVICE = 'adhyot-qa'
+
+
+def systemd_available():
+    """True when this host manages the app via systemd (e.g. production),
+    false for local/dev machines where the unit doesn't exist (systemctl
+    isn't even present on macOS)."""
+    if not shutil.which('systemctl'):
+        return False
+    result = subprocess.run(
+        ['systemctl', 'cat', f'{SYSTEMD_SERVICE}.service'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    return result.returncode == 0
+
+
+def systemd_start():
+    subprocess.run(['sudo', 'systemctl', 'start', SYSTEMD_SERVICE], check=False)
+    systemd_status()
+
+
+def systemd_stop():
+    subprocess.run(['sudo', 'systemctl', 'stop', SYSTEMD_SERVICE], check=False)
+    print(f"Stopped {SYSTEMD_SERVICE}")
+
+
+def systemd_restart():
+    subprocess.run(['sudo', 'systemctl', 'restart', SYSTEMD_SERVICE], check=False)
+    systemd_status()
+
+
+def systemd_status():
+    active = subprocess.run(
+        ['systemctl', 'is-active', SYSTEMD_SERVICE],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if active == 'active':
+        pid = subprocess.run(
+            ['systemctl', 'show', '-p', 'MainPID', '--value', SYSTEMD_SERVICE],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        print(f"Running (pid {pid}) via systemd ({SYSTEMD_SERVICE})")
+    else:
+        print(f"Not running (systemd: {active})")
 
 
 def get_pid():
@@ -94,17 +139,21 @@ def main():
 
     cmd = args[0]
     port = int(args[1]) if len(args) > 1 else DEFAULT_PORT
+    use_systemd = systemd_available()
 
     if cmd == 'start':
-        start(port)
+        systemd_start() if use_systemd else start(port)
     elif cmd == 'stop':
-        stop()
+        systemd_stop() if use_systemd else stop()
     elif cmd == 'restart':
-        stop()
-        time.sleep(1)
-        start(port)
+        if use_systemd:
+            systemd_restart()
+        else:
+            stop()
+            time.sleep(1)
+            start(port)
     elif cmd == 'status':
-        status()
+        systemd_status() if use_systemd else status()
     else:
         print(usage)
 
